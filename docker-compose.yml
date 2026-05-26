@@ -1,0 +1,79 @@
+x-s3-env: &s3_env
+  S3_ENDPOINT: http://seaweed-s3:8333
+  S3_BUCKET: audit-files
+  S3_REGION: cn-north-1
+  S3_ACCESS_KEY: audit-access-key
+  S3_SECRET_KEY: audit-secret-key
+  S3_PATH_STYLE_ACCESS: "true"
+
+services:
+  seaweed-master:
+    image: chrislusf/seaweedfs:3.68
+    command: master -ip=seaweed-master -ip.bind=0.0.0.0 -mdir=/data -defaultReplication=000
+    ports:
+      - "9333:9333"
+    volumes:
+      - seaweed-master-data:/data
+    restart: unless-stopped
+
+  seaweed-volume:
+    image: chrislusf/seaweedfs:3.68
+    command: volume -mserver=seaweed-master:9333 -ip=seaweed-volume -ip.bind=0.0.0.0 -dir=/data -max=50
+    depends_on:
+      - seaweed-master
+    volumes:
+      - seaweed-volume-data:/data
+    restart: unless-stopped
+
+  seaweed-filer:
+    image: chrislusf/seaweedfs:3.68
+    command: >
+      filer
+      -master=seaweed-master:9333
+      -ip=seaweed-filer -ip.bind=0.0.0.0
+      -port=8888 -port.grpc=18888
+      -defaultStoreDir=/data
+    depends_on:
+      - seaweed-master
+      - seaweed-volume
+    ports:
+      - "8888:8888"
+    volumes:
+      - seaweed-filer-meta:/data
+      - ./docker/seaweedfs/filer.toml:/etc/seaweedfs/filer.toml:ro
+    restart: unless-stopped
+
+  seaweed-s3:
+    image: chrislusf/seaweedfs:3.68
+    command: s3 -filer=seaweed-filer:8888 -ip.bind=0.0.0.0 -port=8333 -config=/etc/seaweedfs/s3.json
+    depends_on:
+      - seaweed-filer
+    ports:
+      - "8333:8333"
+    volumes:
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    restart: unless-stopped
+
+  seaweed-init:
+    image: amazon/aws-cli:2.23.7
+    environment:
+      AWS_ACCESS_KEY_ID: audit-access-key
+      AWS_SECRET_ACCESS_KEY: audit-secret-key
+      AWS_DEFAULT_REGION: cn-north-1
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until aws --endpoint-url http://seaweed-s3:8333 s3 ls >/dev/null 2>&1; do 
+          echo 'waiting for seaweed s3';
+          sleep 3;
+        done;
+        aws --endpoint-url http://seaweed-s3:8333 s3 mb s3://audit-files || true
+    depends_on:
+      - seaweed-s3
+    restart: "no"
+
+volumes:
+  seaweed-master-data:
+  seaweed-volume-data:
+  seaweed-filer-meta:

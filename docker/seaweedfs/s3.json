@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "audit-access-key",
+      "credentials": [
+        {
+          "accessKey": "audit-access-key",
+          "secretKey": "audit-secret-key"
+        }
+      ],
+      "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+    }
+  ]
+}
